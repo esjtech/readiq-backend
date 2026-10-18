@@ -111,7 +111,7 @@ Plans:
 - Every new account gets 7 days of Premium free.
 AI credits reset every day at midnight (Nigeria time). Roughly: a summary 1, a quiz 2, a voice request 2, an audio transcription 3. The Home screen and readers show "AI credits: x left - Ads: y left". Watching a rewarded ad adds 2 credits, up to 5 ads a day.
 Premium/Lite features for free users: tapping a locked feature shows a prompt. Choose "Upgrade", or "Watch ad - 1 hour" to use that feature free for one hour. The AI Tutor pass allows up to 40 messages in that hour and up to 6 passes a day.
-Subscribe: Profile > "Manage Subscription" (or the upgrade prompt), choose a plan and pay with Paystack (card or bank options). Plans do NOT renew automatically; renew from the same screen and the new time is added after your current time.
+Subscribe: Profile > "Subscription" (or the upgrade prompt), choose a plan and pay with Paystack (card or bank options). Plans do NOT renew automatically; renew from the same screen and the new time is added after your current time.
 Redeem code: on the Subscription screen type the code in "Redeem code" and tap redeem. Each code can be used once and adds the stated number of days.
 Payment trouble: if you were charged but the plan is not active, wait a minute, reopen the Subscription screen, and if it still isn't active contact support with your payment reference.
 
@@ -119,7 +119,7 @@ Payment trouble: if you were charged but the plan is not active, wait a minute, 
 - Account card: username, email, date of birth, gender, member since, and how you signed in (Email or Google).
 - Display name and password: change your display name, or enter your old password and a new one, then tap "Save". (Google accounts cannot change a password here.)
 - Theme: pick a colour theme. Default, Dark and Green are free; Burgundy, Orange, Pink, Gray, Yellow, Indigo and Violet (marked with a star) are Premium.
-- Support: "Contact Support" (email), "Privacy Policy", "Logout", "Manage Subscription", "Join Telegram", "Join WhatsApp", "Replay app guide".
+- Support: "Contact Support" (email), "Privacy Policy", "Logout", "Subscription", "Join Telegram", "Join WhatsApp", "Replay app guide".
 - Danger Zone: "Delete Account" permanently deletes your ReadIQ account and saved cloud data. This cannot be undone.
 The welcome, login, sign-up, forgot-password, terms and mode-selection screens always use the default light look, whichever theme you choose.
 
@@ -135,6 +135,7 @@ The welcome, login, sign-up, forgot-password, terms and mode-selection screens a
 - How do I change the theme? Profile > Theme.
 - How do I switch mode? Home > "Change".
 - How do I log out? Profile > "Logout".
+- How do I stop notifications? ReadIQ may send study tips, offers and plan reminders. Turn them off in your phone: Settings > Apps > ReadIQ > Notifications. If a notification never shows, make sure notifications are allowed there (Android 13 and newer asks the first time you open the app).
 - I used a code but nothing happened. Check you typed it exactly (letters and numbers, dashes included); each code works once. If it still fails, contact support.
 
 ## 16. Known limits (tell students honestly)
