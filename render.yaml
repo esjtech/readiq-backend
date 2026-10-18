@@ -15,6 +15,10 @@ services:
         sync: false
       - key: OPENAI_API_KEY      # optional: AI voice + audio transcription
         sync: false
+      - key: REDIS_URL            # optional: Render Key Value "Internal Connection URL" or Upstash rediss:// URL
+        sync: false
+      - key: ADMIN_API_KEY        # protects GET /internal/metrics
+        sync: false
       - key: CONVERTAPI_SECRET    # online Word/HTML to PDF (plain .txt works without it)
         sync: false
       - key: PAYSTACK_SECRET_KEY   # sk_test_... while testing, sk_live_... for real money

@@ -29,3 +29,15 @@ Costs: summary 1, tutor message 1, quiz 2, voice 2, transcription 3.
 AI Tutor: Premium is unlimited. Free and Lite watch one rewarded ad for a 1-hour pass (up to 40 messages per pass, 6 passes a day). Other premium/lite features are unlocked in the app for 1 hour per rewarded ad.
 Tune with env vars: `FREE_DAILY_CREDITS`, `LITE_DAILY_CREDITS`, `AD_REWARD_CREDITS`, `MAX_REWARDED_ADS_PER_DAY`, `PRICE_*`.
 Payments are one-off Paystack charges that add time to the plan (no automatic renewal).
+
+## Redis (request management)
+Set `REDIS_URL` and the API shares these across every instance and keeps them over restarts. Without it everything still works from memory (and resets on restart).
+- **Rate limits**: 120 requests/min per IP; per signed-in person 30/min for AI endpoints and 60/min for voice. Over the limit the app gets a clear 429 message.
+- **One at a time**: audio transcription and document conversion run one request per person at a time.
+- **Cache**: identical summaries and identical voice audio (same text, voice, model) are reused for 7 days, so repeats skip the paid AI call. Credits are still charged. Bump a number in `lib/cache.js` to retire old entries after changing a prompt or voice.
+- **Converted PDFs**: the 15-minute download links survive restarts.
+- **Metrics**: daily calls, errors, cache hits, tokens, time and an estimated AI cost per feature, plus HTTP 2xx/4xx/5xx/429 counts.
+  `curl -H "x-admin-key: $ADMIN_API_KEY" https://readiq-api.onrender.com/internal/metrics?day=2026-10-18`
+- `GET /health` shows `"redis":"connected"`, `"error"` or `"off"`.
+Credits, trials, passes and payments stay in Firestore (the durable source of truth).
+Run the tests with `npm test`.

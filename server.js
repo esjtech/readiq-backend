@@ -1,6 +1,6 @@
 // ReadIQ API – deployed on Render. All secrets live in Render's environment variables.
 const express = require("express");
-const rateLimit = require("express-rate-limit");
+const crypto = require("crypto");
 const multer = require("multer");
 
 const { admin, db, auth } = require("./lib/firebase");
@@ -13,11 +13,19 @@ const { redeemCode } = require("./lib/redeem");
 const { buildTutorSystem } = require("./lib/tutorPrompt");
 const { convertToPdf, docKind } = require("./lib/convert");
 const fileStore = require("./lib/fileStore");
+const kv = require("./lib/kv");
+const ratelimit = require("./lib/ratelimit");
+const cache = require("./lib/cache");
+const metrics = require("./lib/metrics");
 
 const app = express();
 app.set("trust proxy", 1);
 app.use(express.json({ limit: "5mb", verify: (req, _res, buf) => { req.rawBody = buf; } })); // rawBody is needed to check Paystack webhook signatures
-app.use(rateLimit({ windowMs: 60_000, max: 90, standardHeaders: true, legacyHeaders: false }));
+app.use(ratelimit.ipLimiter({ max: Number(process.env.IP_RATE_PER_MIN || 120), windowSec: 60 }));   // shared across instances when Redis is on
+app.use((req, res, next) => {                                  // count finished API responses for the console
+  if (req.path.startsWith("/api") || req.path.startsWith("/webhook")) res.on("finish", () => metrics.recordHttp(res.statusCode));
+  next();
+});
 
 const wrap = (fn) => (req, res) => fn(req, res).catch((e) => sendError(res, e));
 const userRef = (uid) => db.collection("users").doc(uid);
@@ -27,7 +35,17 @@ const publicUrl = () => (process.env.PUBLIC_URL || process.env.RENDER_EXTERNAL_U
 
 // ───────────── Health + payment landing page (no auth) ─────────────
 app.get("/", (_q, r) => r.json({ name: "ReadIQ API", ok: true }));
-app.get("/health", (_q, r) => r.json({ ok: true }));
+app.get("/health", (_q, r) => r.json({ ok: true, ...kv.status() }));
+
+// Early read-only metrics for the ESJ Console. Needs the ADMIN_API_KEY header; the console's own /admin API will replace it.
+app.get("/internal/metrics", async (req, res) => {
+  const key = process.env.ADMIN_API_KEY || "";
+  const given = String(req.headers["x-admin-key"] || "");
+  const ok = key.length >= 16 && given.length === key.length && crypto.timingSafeEqual(Buffer.from(given), Buffer.from(key));
+  if (!ok) return res.sendStatus(404);
+  const day = /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.day || "")) ? String(req.query.day) : "";
+  res.json(await metrics.report(day));
+});
 app.get("/api/payment-callback", (_q, r) =>
   r.type("html").send("<!doctype html><meta name=viewport content='width=device-width,initial-scale=1'><body style='font-family:sans-serif;text-align:center;padding:48px'><h3>Payment received</h3><p>Returning you to ReadIQ…</p>"));
 
@@ -55,8 +73,8 @@ app.post("/webhook/paystack", async (req, res) => {
 });
 
 // Converted PDFs are fetched by the app with a plain GET, so the link itself is the secret (48 random hex characters, 15 minutes).
-app.get(/^\/files\/([a-f0-9]{48})\.pdf$/, (req, res) => {
-  const e = fileStore.get(req.params[0]);
+app.get(/^\/files\/([a-f0-9]{48})\.pdf$/, async (req, res) => {
+  const e = await fileStore.get(req.params[0]);
   if (!e) return res.status(404).type("text").send("This link has expired.");
   res.set({ "Content-Type": "application/pdf", "Content-Disposition": `inline; filename="${e.name}"`, "Cache-Control": "no-store" });
   res.send(e.buffer);
@@ -76,6 +94,12 @@ app.use("/api", async (req, res, next) => {
   }
 });
 
+// Per-person limits (shared across instances with Redis) and one-at-a-time guards for slow jobs.
+app.use(["/api/summarize", "/api/generate-quiz", "/api/tutor", "/api/transcribe-audio", "/api/convert-doc-to-pdf"],
+  ratelimit.userLimiter({ name: "ai", max: Number(process.env.AI_RATE_PER_MIN || 30), windowSec: 60 }));
+app.use("/api/tts", ratelimit.userLimiter({ name: "tts", max: Number(process.env.TTS_RATE_PER_MIN || 60), windowSec: 60 }));
+app.use(["/api/transcribe-audio", "/api/convert-doc-to-pdf"], ratelimit.inflight("heavy"));
+
 /** Charges credits for a feature, and tells us what the user holds. */
 async function meter(req, feature) {
   const sub = subscriptionOf(await loadUser(req.uid));
@@ -88,12 +112,17 @@ app.post("/api/summarize", wrap(async (req, res) => {
   const text = ai.clip(req.body.text, 60_000).trim();
   if (text.length < 20) throw new ApiError(400, "TEXT_TOO_SHORT", "There isn't enough text to summarize.");
   const { premium, refund } = await meter(req, "summary");
+  const ckey = cache.keyFor("summary", ai.MODEL, premium ? "p" : "f", text);   // same text, same answer: skip the AI call
+  const hit = await cache.getText("summary", ckey);
+  if (hit) { metrics.record({ feature: "summary", cached: true }); return res.json({ success: true, summary: hit }); }
   try {
     const summary = await ai.claude({
+      feature: "summary",
       system: "You summarize study material for students. Write a one-sentence overview, then 4-8 short bullet points covering the key ideas. Plain text, no headings, no preamble.",
       messages: [{ role: "user", content: text }],
       maxTokens: premium ? 1500 : 800,
     });
+    await cache.setText("summary", ckey, summary);
     res.json({ success: true, summary });
   } catch (e) { await refund(); throw e; }
 }));
@@ -120,6 +149,7 @@ app.post("/api/generate-quiz", wrap(async (req, res) => {
   // One model call writes `n` questions from `text`.
   const generate = async (n, text) => {
     const raw = await ai.claude({
+      feature: "quiz",
       system: `You write quizzes from study material. Reply with ONLY a JSON object, no markdown: {"title": string, "questions": [{"question": string, "options": string[], "correctAnswerIndex": number, "modelAnswer": string, "explanation": string}]}. Write exactly ${n} ${difficulty.toLowerCase()} questions; ${shape}. ${explain ? 'Each "explanation" is one short sentence.' : 'Set "explanation" to "".'} Only use facts found in the material.`,
       messages: [{ role: "user", content: `Quiz title: ${title}\n\nMaterial:\n${text}` }],
       maxTokens: Math.min(600 + n * 260, 9000),
@@ -177,6 +207,7 @@ app.post("/api/tutor/chat", wrap(async (req, res) => {
   const { refund } = await meter(req, "tutor");
   try {
     const reply = ai.sanitizeSvgBlocks(await ai.claude({
+      feature: "tutor",
       system,
       messages: msgs,
       maxTokens: 1800,
@@ -197,16 +228,24 @@ app.post("/api/tts", wrap(async (req, res) => {
   if (!text) throw new ApiError(400, "NO_TEXT", "There's no text to read.");
   const v = VOICES[req.body.voiceStyle] || VOICES.default;
   const { refund } = await meter(req, "voice");
+  const model = process.env.OPENAI_TTS_MODEL || "tts-1";
+  const ckey = cache.keyFor("tts", model, JSON.stringify(v), text);            // the same page read in the same voice is reused
+  const hit = await cache.getBuf("tts", ckey);
+  if (hit) { metrics.record({ feature: "tts", cached: true }); return res.type("audio/mpeg").send(hit); }
+  const t0 = Date.now();
   try {
     const r = await fetch("https://api.openai.com/v1/audio/speech", {
       method: "POST",
       headers: { Authorization: `Bearer ${process.env.OPENAI_API_KEY}`, "content-type": "application/json" },
-      body: JSON.stringify({ model: process.env.OPENAI_TTS_MODEL || "tts-1", input: text, response_format: "mp3", ...v }),
+      body: JSON.stringify({ model, input: text, response_format: "mp3", ...v }),
       signal: AbortSignal.timeout(55_000),
     });
     if (!r.ok) { console.error("TTS error", r.status, (await r.text()).slice(0, 300)); throw new ApiError(502, "VOICE_FAILED", "Voice generation failed. Please try again."); }
-    res.type("audio/mpeg").send(Buffer.from(await r.arrayBuffer()));
-  } catch (e) { await refund(); throw e instanceof ApiError ? e : new ApiError(504, "VOICE_TIMEOUT", "Voice generation took too long. Please try again."); }
+    const audio = Buffer.from(await r.arrayBuffer());
+    await cache.setBuf("tts", ckey, audio);
+    metrics.record({ feature: "tts", chars: text.length, ms: Date.now() - t0 });
+    res.type("audio/mpeg").send(audio);
+  } catch (e) { metrics.record({ feature: "tts", ok: false, ms: Date.now() - t0 }); await refund(); throw e instanceof ApiError ? e : new ApiError(504, "VOICE_TIMEOUT", "Voice generation took too long. Please try again."); }
 }));
 
 // ───────────── Audio: transcription (needs OPENAI_API_KEY) ─────────────
@@ -223,6 +262,7 @@ app.post("/api/transcribe-audio", wrap(async (req, res) => {
   await parseUpload(req, res);
   if (!req.file?.buffer?.length) throw new ApiError(400, "NO_AUDIO", "No audio was received.");
   const { refund } = await meter(req, "transcribe");
+  const t0 = Date.now();
   try {
     const form = new FormData();
     form.append("file", new Blob([req.file.buffer], { type: req.file.mimetype || "audio/mp4" }), req.file.originalname || "audio.m4a");
@@ -238,14 +278,16 @@ app.post("/api/transcribe-audio", wrap(async (req, res) => {
     if (text && text.length < 60_000 && process.env.ANTHROPIC_API_KEY) {
       try {
         text = await ai.claude({
+          feature: "transcribe_clean",
           system: "You clean up speech transcripts. Fix punctuation, capitalization and paragraph breaks and remove filler words. Never add, remove or change facts. Reply with only the cleaned transcript.",
           messages: [{ role: "user", content: text }], maxTokens: 8000,
         }) || text;
         cleaned = true;
       } catch { /* keep the raw transcript */ }
     }
+    metrics.record({ feature: "transcribe", bytes: req.file.buffer.length, ms: Date.now() - t0 });
     res.json({ success: true, text, cleaned });
-  } catch (e) { await refund(); throw e instanceof ApiError ? e : new ApiError(504, "STT_TIMEOUT", "Transcription took too long. Try a shorter recording."); }
+  } catch (e) { metrics.record({ feature: "transcribe", ok: false, ms: Date.now() - t0 }); await refund(); throw e instanceof ApiError ? e : new ApiError(504, "STT_TIMEOUT", "Transcription took too long. Try a shorter recording."); }
 }));
 
 // ───────────── Word/Office → PDF ─────────────
@@ -259,12 +301,14 @@ app.post("/api/convert-doc-to-pdf", wrap(async (req, res) => {
 
   const sub = subscriptionOf(await loadUser(req.uid));
   const refund = await credits.spendConversion(req.uid, credits.ctxFor(sub));
+  const t0 = Date.now();
   try {
     const pdf = await convertToPdf({ buffer: f.buffer, kind });
     const base = String(f.originalname || "document").replace(/\.[^.]+$/, "").replace(/[^\w .-]/g, "_").slice(0, 80) || "document";
-    const id = fileStore.put(pdf, `${base}.pdf`);
+    const id = await fileStore.put(pdf, `${base}.pdf`);
+    metrics.record({ feature: `convert_${kind}`, ms: Date.now() - t0, bytes: pdf.length });
     res.json({ success: true, pdfUrl: `${publicUrl()}/files/${id}.pdf` });
-  } catch (e) { await refund(); throw e; }
+  } catch (e) { metrics.record({ feature: `convert_${kind}`, ok: false, ms: Date.now() - t0 }); await refund(); throw e; }
 }));
 
 // ───────────── Credits + usage ─────────────
