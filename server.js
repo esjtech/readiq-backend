@@ -20,6 +20,28 @@ const metrics = require("./lib/metrics");
 
 const app = express();
 app.set("trust proxy", 1);
+
+// Browser CORS: explicitly allow the deployed ReadIQ website origins.
+// Set CORS_ORIGINS on Render to a comma-separated list, e.g.
+// https://readiq.com.ng,https://www.readiq.com.ng
+const allowedOrigins = new Set(String(process.env.CORS_ORIGINS || "")
+  .split(",").map((v) => v.trim()).filter(Boolean));
+app.use((req, res, next) => {
+  const origin = req.headers.origin;
+  if (origin && allowedOrigins.has(origin)) {
+    res.setHeader("Access-Control-Allow-Origin", origin);
+    res.setHeader("Vary", "Origin");
+    res.setHeader("Access-Control-Allow-Methods", "GET,POST,OPTIONS");
+    res.setHeader("Access-Control-Allow-Headers", "Authorization,Content-Type");
+    res.setHeader("Access-Control-Max-Age", "600");
+  }
+  if (req.method === "OPTIONS") {
+    if (!origin || !allowedOrigins.has(origin)) return res.sendStatus(403);
+    return res.sendStatus(204);
+  }
+  next();
+});
+
 app.use(express.json({ limit: "5mb", verify: (req, _res, buf) => { req.rawBody = buf; } })); // rawBody is needed to check Paystack webhook signatures
 app.use(ratelimit.ipLimiter({ max: Number(process.env.IP_RATE_PER_MIN || 120), windowSec: 60 }));   // shared across instances when Redis is on
 app.use((req, res, next) => {                                  // count finished API responses for the console
@@ -192,29 +214,9 @@ app.post("/api/generate-quiz", wrap(async (req, res) => {
 // ───────────── AI: tutor (Premium unlimited; Free & Lite unlock messages by watching rewarded ads) ─────────────
 app.post("/api/tutor/chat", wrap(async (req, res) => {
 
-  const cleanContent = (content) => {
-    if (typeof content === "string") return ai.clip(content, 6000);
-    if (!Array.isArray(content)) return "";
-    const blocks = [];
-    let textChars = 0;
-    for (const block of content.slice(0, 5)) {
-      if (block?.type === "text" && typeof block.text === "string" && textChars < 12000) {
-        const text = ai.clip(block.text, 6000 - textChars);
-        if (text.trim()) { blocks.push({ type: "text", text }); textChars += text.length; }
-      } else if (block?.type === "image" && block.source?.type === "base64") {
-        const mime = String(block.source.media_type || "");
-        const data = String(block.source.data || "");
-        if (!["image/jpeg", "image/png", "image/webp", "image/gif"].includes(mime)) continue;
-        if (!data || data.length > 4_000_000 || !/^[A-Za-z0-9+/]+={0,2}$/.test(data)) continue;
-        blocks.push({ type: "image", source: { type: "base64", media_type: mime, data } });
-      }
-    }
-    return blocks;
-  };
   let msgs = (Array.isArray(req.body.messages) ? req.body.messages : [])
-    .filter((m) => m && (m.role === "user" || m.role === "assistant"))
-    .map((m) => ({ role: m.role, content: cleanContent(m.content) }))
-    .filter((m) => typeof m.content === "string" ? !!m.content.trim() : m.content.length > 0)
+    .filter((m) => m && (m.role === "user" || m.role === "assistant") && String(m.content || "").trim())
+    .map((m) => ({ role: m.role, content: ai.clip(m.content, 6000) }))
     .slice(-20);
   while (msgs.length && msgs[0].role !== "user") msgs.shift();
   if (!msgs.length || msgs[msgs.length - 1].role !== "user") throw new ApiError(400, "NO_MESSAGE", "Please type a question first.");

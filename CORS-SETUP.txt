@@ -1,0 +1,12 @@
+ReadIQ browser CORS patch
+
+The supplied production backend did not set Access-Control-Allow-Origin, so browsers cannot call its authenticated /api routes from the ReadIQ website on a different origin.
+
+This patch adds a strict origin allowlist using the CORS_ORIGINS environment variable. On Render, set:
+CORS_ORIGINS=https://readiq.com.ng,https://www.readiq.com.ng
+
+If the website is deployed on a different hostname, use that exact origin (scheme + hostname, no trailing slash). Include both apex and www only if both are actually used.
+
+Then redeploy the backend. OPTIONS preflight requests are answered with 204 only for allowlisted origins. Requests without an Origin header (e.g. native Android clients or server-to-server calls) continue through normally.
+
+Do not use wildcard CORS for this authenticated API.
