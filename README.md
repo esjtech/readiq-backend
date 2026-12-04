@@ -6,7 +6,7 @@ Firebase Auth verifies every request; Firestore stores user + subscription data;
 | Endpoint | What it does |
 |---|---|
 | POST /api/summarize, /api/generate-quiz | Claude: summaries and quizzes (costs credits) |
-| POST /api/tutor/chat | Claude tutor, Premium only |
+| POST /api/tutor/chat | Claude tutor; text, image and extracted text/CSV attachments supported |\n| POST /api/tutor/notes | Claude creates topic-based study notes for PDF export in the app |
 | POST /api/tts, /api/transcribe-audio | OpenAI voice / speech-to-text (optional) |
 | GET /api/credits, POST /api/credits/reward, GET /api/ai-usage | Daily credit balance |
 | POST /api/start-trial | One-time 7-day Premium trial (everything unlocked, no ads) |
@@ -41,3 +41,16 @@ Set `REDIS_URL` and the API shares these across every instance and keeps them ov
 - `GET /health` shows `"redis":"connected"`, `"error"` or `"off"`.
 Credits, trials, passes and payments stay in Firestore (the durable source of truth).
 Run the tests with `npm test`.
+
+
+## ReadIQ app compatibility update
+This backend matches the latest Android app's Tutor requests:
+- `/api/tutor/chat` accepts regular text messages and Anthropic-compatible `content` arrays containing text and base64 image blocks (`image/jpeg`, `image/png`, `image/webp`, `image/gif`). Image payloads are validated and capped at 4 MB encoded.
+- Text/file blocks from Android's attachment preview flow are passed to Claude as text; the backend does not receive the original CSV or document binary from Tutor attachments, only app-extracted text.
+- `/api/tutor/notes` accepts JSON `{ "topic": "..." }` and returns `{ "success": true, "topic": "...", "notes": "..." }`. The Android app uses these notes to offer PDF save/export.
+- Android PPTX and CSV to PDF conversion uses the app's local text extraction and PDF generation path; the existing backend document conversion endpoint remains for supported uploaded document types.
+
+## Website CORS
+Set `CORS_ORIGINS` in Render to the exact deployed website origins, comma-separated and without trailing slashes, for example:
+`https://readiq.com.ng,https://www.readiq.com.ng`
+Only those browser origins receive CORS headers and OPTIONS preflight responses. Native Android calls without an Origin header continue to work. Never use `*` for this authenticated API.

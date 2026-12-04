@@ -213,13 +213,44 @@ app.post("/api/generate-quiz", wrap(async (req, res) => {
 
 // ───────────── AI: tutor (Premium unlimited; Free & Lite unlock messages by watching rewarded ads) ─────────────
 app.post("/api/tutor/chat", wrap(async (req, res) => {
+  // Android sends plain text messages or Claude-compatible content blocks for
+  // reviewed image attachments and extracted text/CSV files.
+  const normalizeMessage = (m) => {
+    if (!m || !["user", "assistant"].includes(m.role)) return null;
+    let content = m.content;
+    if (typeof content === "string") {
+      content = ai.clip(content, 60_000).trim();
+      return content ? { role: m.role, content } : null;
+    }
+    if (!Array.isArray(content)) return null;
+    const blocks = [];
+    let textTotal = 0;
+    for (const b of content.slice(0, 12)) {
+      if (!b || typeof b !== "object") continue;
+      if (b.type === "text" && typeof b.text === "string") {
+        const text = ai.clip(b.text, Math.max(0, 60_000 - textTotal));
+        textTotal += text.length;
+        if (text.trim()) blocks.push({ type: "text", text });
+      } else if (b.type === "image" && b.source && b.source.type === "base64") {
+        const mime = String(b.source.media_type || "image/jpeg").toLowerCase();
+        const data = String(b.source.data || "");
+        // Limit decoded image payloads and allow only formats supported by Claude.
+        if (!["image/jpeg", "image/png", "image/webp", "image/gif"].includes(mime) ||
+            !/^[A-Za-z0-9+/]+={0,2}$/.test(data) || data.length > 4_000_000) {
+          throw new ApiError(400, "BAD_IMAGE", "The attached image is invalid or too large. Please choose a smaller image.");
+        }
+        blocks.push({ type: "image", source: { type: "base64", media_type: mime, data } });
+      }
+    }
+    return blocks.length ? { role: m.role, content: blocks } : null;
+  };
 
-  let msgs = (Array.isArray(req.body.messages) ? req.body.messages : [])
-    .filter((m) => m && (m.role === "user" || m.role === "assistant") && String(m.content || "").trim())
-    .map((m) => ({ role: m.role, content: ai.clip(m.content, 6000) }))
-    .slice(-20);
+  const msgs = (Array.isArray(req.body.messages) ? req.body.messages : [])
+    .map(normalizeMessage).filter(Boolean).slice(-20);
   while (msgs.length && msgs[0].role !== "user") msgs.shift();
-  if (!msgs.length || msgs[msgs.length - 1].role !== "user") throw new ApiError(400, "NO_MESSAGE", "Please type a question first.");
+  if (!msgs.length || msgs[msgs.length - 1].role !== "user") {
+    throw new ApiError(400, "NO_MESSAGE", "Please type a question or attach a file/image first.");
+  }
 
   const system = buildTutorSystem({
     illustration: !!req.body.illustration_mode,
@@ -236,6 +267,23 @@ app.post("/api/tutor/chat", wrap(async (req, res) => {
     }));
     if (!reply) throw new ApiError(502, "AI_EMPTY", "The tutor didn't reply. Please try again.");
     res.json({ success: true, reply });
+  } catch (e) { await refund(); throw e; }
+}));
+
+// ───────────── AI: generate downloadable study notes ─────────────
+app.post("/api/tutor/notes", wrap(async (req, res) => {
+  const topic = ai.clip(req.body.topic, 500).trim();
+  if (topic.length < 2) throw new ApiError(400, "TOPIC_REQUIRED", "Enter a topic for your study notes.");
+  const { premium, refund } = await meter(req, "tutor");
+  try {
+    const notes = await ai.claude({
+      feature: "tutor",
+      system: "You are ReadIQ Tutor, an expert study-notes writer. Create accurate, well-organized study notes for the requested topic. Use a clear title, short introduction, meaningful section headings, definitions, key points, examples, and a concise revision summary. Use plain text with readable headings and bullets. Explain at an accessible student level. Do not invent citations or claim facts you cannot support. If the topic is ambiguous, state the interpretation you used.",
+      messages: [{ role: "user", content: "Create comprehensive but easy-to-revise study notes on: " + topic }],
+      maxTokens: premium ? 3600 : 2400,
+    });
+    if (!notes) throw new ApiError(502, "AI_EMPTY", "The Tutor couldn't generate notes. Please try again.");
+    res.json({ success: true, topic, notes });
   } catch (e) { await refund(); throw e; }
 }));
 
