@@ -58,6 +58,15 @@ const publicUrl = () => (process.env.PUBLIC_URL || process.env.RENDER_EXTERNAL_U
 
 // ───────────── Health + payment landing page (no auth) ─────────────
 app.get("/", (_q, r) => r.json({ name: "ReadIQ API", ok: true }));
+const legal = require("./lib/legal");
+app.post("/play/rtdn", async (req, res) => {
+  const secret = process.env.PLAY_RTDN_SECRET;
+  if (!secret || req.query.key !== secret) return res.status(403).end();
+  try { await require("./lib/play").makePlay({ db }).notification((req.body || {}).message || {}); } catch (e) { console.error("rtdn:", e.message); }
+  res.status(204).end();           // always acknowledge so Pub/Sub doesn't retry forever
+});
+app.get("/privacy", (_q, r) => r.type("html").send(legal.privacy));
+app.get("/delete-account", (_q, r) => r.type("html").send(legal.deletion));
 app.get("/health", (_q, r) => r.json({ ok: true, ...kv.status() }));
 
 // Early read-only metrics for the ESJ Console. Needs the ADMIN_API_KEY header; the console's own /admin API will replace it.
@@ -120,7 +129,7 @@ app.use("/api", async (req, res, next) => {
 // Per-person limits (shared across instances with Redis) and one-at-a-time guards for slow jobs.
 app.use(["/api/summarize", "/api/generate-quiz", "/api/tutor", "/api/transcribe-audio", "/api/convert-doc-to-pdf"],
   ratelimit.userLimiter({ name: "ai", max: Number(process.env.AI_RATE_PER_MIN || 30), windowSec: 60 }));
-app.use(["/api/duel", "/api/gold", "/api/pass"], ratelimit.userLimiter({ name: "game", max: Number(process.env.GAME_RATE_PER_MIN || 40), windowSec: 60 }));
+app.use(["/api/duel", "/api/gold", "/api/silver", "/api/pass"], ratelimit.userLimiter({ name: "game", max: Number(process.env.GAME_RATE_PER_MIN || 40), windowSec: 60 }));
 app.use("/api/tts", ratelimit.userLimiter({ name: "tts", max: Number(process.env.TTS_RATE_PER_MIN || 60), windowSec: 60 }));
 app.use(["/api/transcribe-audio", "/api/convert-doc-to-pdf"], ratelimit.inflight("heavy"));
 
@@ -419,6 +428,11 @@ app.post("/api/feature-pass", wrap(async () => {
 app.post("/api/gold/heartbeat", wrap(async (req, res) => {
   res.json({ success: true, ...(await credits.heartbeat(req.uid, await ctxOf(req.uid), req.body.seconds)) });
 }));
+app.post("/api/silver/redeem", wrap(async (req, res) => {
+  const ctx = await ctxOf(req.uid);
+  const r = await credits.redeemSilver(req.uid, ctx, req.body.days);
+  res.json({ success: true, ...r, message: `${r.days} days of Premium added.` });
+}));
 app.post("/api/gold/redeem", wrap(async (req, res) => {
   const out = await credits.redeemGold(req.uid, req.body.days);
   res.json({ success: true, ...out });
@@ -426,6 +440,11 @@ app.post("/api/gold/redeem", wrap(async (req, res) => {
 
 // ───────────── Brain Duel: earn Silver ─────────────
 app.get("/api/duel/subjects", (_q, r) => r.json({ success: true, subjects: Object.keys(duel.SUBJECTS), rounds: duel.ROUNDS }));
+// Called by the app when someone deletes their account: removes server-side wallet data.
+app.post("/api/account/delete", wrap(async (req, res) => {
+  await db.collection("credits").doc(req.uid).delete().catch(() => {});
+  res.json({ success: true });
+}));
 app.post("/api/duel/start", wrap(async (req, res) => {
   res.json({ success: true, ...(await duel.startDuel(req.uid, await ctxOf(req.uid), String(req.body.subject || "general"))) });
 }));
@@ -508,6 +527,17 @@ app.post("/api/verify-payment", wrap(async (req, res) => {
 
   const s = subscriptionOf(await loadUser(req.uid));
   res.json({ success: true, tier: s.tier, plan: s.plan, premiumExpiryMs: s.expiry });
+}));
+
+// ───────────── Google Play Billing ─────────────
+const { makePlay, PlayError } = require("./lib/play");
+const play = makePlay({ db });
+const asApi = (e) => (e instanceof PlayError ? new ApiError(e.status, e.code, e.message) : e);
+app.post("/api/play/verify", wrap(async (req, res) => {
+  try {
+    const out = await play.verify(req.uid, String(req.body.productId || ""), String(req.body.purchaseToken || ""));
+    res.json({ success: true, ...out });
+  } catch (e) { throw asApi(e); }
 }));
 
 // ───────────── Promo / gift codes ─────────────

@@ -23,5 +23,9 @@ services:
         sync: false
       - key: CONVERTAPI_SECRET    # online Word/HTML to PDF (plain .txt works without it)
         sync: false
+      - key: GOOGLE_PLAY_SERVICE_ACCOUNT_JSON   # Google Play purchase checks: paste the service-account JSON key
+        sync: false
+      - key: PLAY_RTDN_SECRET     # optional: any long random text; used in the Pub/Sub push URL for renewals/cancellations
+        sync: false
       - key: PAYSTACK_SECRET_KEY   # sk_test_... while testing, sk_live_... for real money
         sync: false

@@ -200,3 +200,21 @@ test("OpenAI client: sends system + images in OpenAI format, reads the reply, re
   assert.ok(calls[1].body.max_completion_tokens > 100);
   assert.equal(real.modelFor("novel"), real.MODEL);
 });
+
+test("Premium: Brain Duel is free and Silver buys 14 or 30 days of Premium", async () => {
+  const u = uid();
+  seed(u, { silver: 350 });
+  fake.docs.set(`users/${u}`, { subscriptionTier: "PREMIUM", premiumExpiryMs: Date.now() + 5 * 864e5 });
+  const refund = await credits.chargeDuel(u, PREM);
+  assert.equal(doc(u).used, 0, "no credits taken from Premium");
+  assert.equal(typeof refund, "function");
+  await assert.rejects(credits.redeemSilver(u, PREM, 7), (e) => e.code === "BAD_DAYS");
+  await assert.rejects(credits.redeemSilver(u, FREE, 14), (e) => e.code === "PREMIUM_ONLY");
+  const a = await credits.redeemSilver(u, PREM, 14);
+  assert.equal(a.silverSpent, 100); assert.equal(a.silver, 250);
+  assert.ok(a.premiumExpiryMs > Date.now() + 18.9 * 864e5, "5 days left + 14 days added");
+  const b = await credits.redeemSilver(u, PREM, 30);
+  assert.equal(b.silverSpent, 200);
+  await assert.rejects(credits.redeemSilver(u, PREM, 30), (e) => e.code === "NOT_ENOUGH_SILVER");
+  assert.ok(fake.docs.get(`users/${u}`).premiumBonusMs === 44 * 864e5);
+});

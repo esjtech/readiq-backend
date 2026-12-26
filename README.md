@@ -22,8 +22,8 @@ Create a single custom code: `FIREBASE_SERVICE_ACCOUNT='<json>' node scripts/cre
 | Plan | Price | AI use | Ads |
 |---|---|---|---|
 | Free | ₦0 | 5 credits/day (+2 per rewarded ad, max 5 ads/day) | yes |
-| Lite | ₦2,500 / year | 10 credits/day (+2 per rewarded ad) | yes |
-| Premium | ₦1,300 / month or ₦14,000 / year | unlimited | no |
+| Lite | ₦2,999 / year | 10 credits/day (+2 per rewarded ad) | yes |
+| Premium | ₦1,700 / month or ₦18,360 / year | unlimited | no |
 
 Costs: summary 1, tutor message 1, quiz 2, voice 2, transcription 3.
 AI Tutor: Premium is unlimited. Free and Lite watch one rewarded ad for a 1-hour pass (up to 40 messages per pass, 6 passes a day). Other premium/lite features are unlocked in the app for 1 hour per rewarded ad.

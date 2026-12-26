@@ -106,8 +106,8 @@ File sharing is a Lite feature (Premium includes it). Free accounts see an upgra
 ## 13. Plans, credits, ads and passes
 Plans:
 - Free: with ads. A few AI credits every day. Can earn more by watching rewarded ads.
-- Lite: ₦2,500 per year. With ads. 10 AI credits a day plus rewarded ads. Unlocks the online features.
-- Premium: ₦1,300 per month or ₦14,000 per year. No ads, unlimited AI use, AI Tutor, Book Explorer, Voice Player, Audio to PDF, extra colour themes and more.
+- Lite: ₦2,999 per year. With ads. 10 AI credits a day plus rewarded ads. Unlocks the online features.
+- Premium: ₦1,700 per month or ₦18,360 per year (10% off). No ads, unlimited AI use, AI Tutor, Book Explorer, Voice Player, Audio to PDF, extra colour themes and more.
 - Every new account gets 7 days of Premium free.
 Credits (Free and Lite): every use of an AI feature costs 1 credit (a summary, a voice read, an audio transcription, a tutor message, a set of study notes). A quiz costs 1 credit for every 20 questions, rounded up (up to 20 questions = 1, 21 to 40 = 2, 41 to 60 = 3). Premium never uses credits.
 Where credits come from:
@@ -151,3 +151,5 @@ The welcome, login, sign-up, forgot-password, terms and mode-selection screens a
 - ReadIQ transcribes (Audio to PDF turns speech into text) but does not translate documents. Do not claim it translates; you can translate short text for the student in chat.
 - AI answers can be wrong; encourage checking important facts.
 - If a feature seems broken, suggest updating the app, checking internet, then contacting support.
+
+Premium and Brain Duel: Premium members play Brain Duel for free. Their Silver can be swapped in the Wallet for Premium time: 100 Silver gives 14 days and 200 Silver gives 30 days, added to the end of the current plan.
