@@ -7,6 +7,7 @@ const { admin, db, auth } = require("./lib/firebase");
 const { ApiError, sendError } = require("./lib/errors");
 const { PLANS, DAY_MS, subscriptionOf, nextExpiry } = require("./lib/plans");
 const credits = require("./lib/credits");
+const duel = require("./lib/duel");
 const ai = require("./lib/ai");
 const paystack = require("./lib/paystack");
 const { redeemCode } = require("./lib/redeem");
@@ -119,13 +120,14 @@ app.use("/api", async (req, res, next) => {
 // Per-person limits (shared across instances with Redis) and one-at-a-time guards for slow jobs.
 app.use(["/api/summarize", "/api/generate-quiz", "/api/tutor", "/api/transcribe-audio", "/api/convert-doc-to-pdf"],
   ratelimit.userLimiter({ name: "ai", max: Number(process.env.AI_RATE_PER_MIN || 30), windowSec: 60 }));
+app.use(["/api/duel", "/api/gold", "/api/pass"], ratelimit.userLimiter({ name: "game", max: Number(process.env.GAME_RATE_PER_MIN || 40), windowSec: 60 }));
 app.use("/api/tts", ratelimit.userLimiter({ name: "tts", max: Number(process.env.TTS_RATE_PER_MIN || 60), windowSec: 60 }));
 app.use(["/api/transcribe-audio", "/api/convert-doc-to-pdf"], ratelimit.inflight("heavy"));
 
 /** Charges credits for a feature, and tells us what the user holds. */
-async function meter(req, feature) {
+async function meter(req, feature, opts) {
   const sub = subscriptionOf(await loadUser(req.uid));
-  const refund = await credits.spend(req.uid, feature, credits.ctxFor(sub));
+  const refund = await credits.spend(req.uid, feature, credits.ctxFor(sub), opts);
   return { sub, premium: sub.tier === "PREMIUM", refund };
 }
 
@@ -133,13 +135,14 @@ async function meter(req, feature) {
 app.post("/api/summarize", wrap(async (req, res) => {
   const text = ai.clip(req.body.text, 60_000).trim();
   if (text.length < 20) throw new ApiError(400, "TEXT_TOO_SHORT", "There isn't enough text to summarize.");
+  const source = String(req.body.source || "");                                  // "book" = novel / book reading: uses the cheaper model
   const { premium, refund } = await meter(req, "summary");
-  const ckey = cache.keyFor("summary", ai.MODEL, premium ? "p" : "f", text);   // same text, same answer: skip the AI call
+  const ckey = cache.keyFor("summary", ai.modelFor(source), premium ? "p" : "f", text);   // same text, same answer: skip the AI call
   const hit = await cache.getText("summary", ckey);
   if (hit) { metrics.record({ feature: "summary", cached: true }); return res.json({ success: true, summary: hit }); }
   try {
-    const summary = await ai.claude({
-      feature: "summary",
+    const summary = await ai.chat({
+      feature: "summary", source,
       system: "You summarize study material for students. Write a one-sentence overview, then 4-8 short bullet points covering the key ideas. Plain text, no headings, no preamble.",
       messages: [{ role: "user", content: text }],
       maxTokens: premium ? 1500 : 800,
@@ -154,9 +157,8 @@ app.post("/api/generate-quiz", wrap(async (req, res) => {
   const b = req.body || {};
   const source = ai.clip(b.sourceText, 60_000).trim();
   if (source.length < 50) throw new ApiError(400, "TEXT_TOO_SHORT", "There isn't enough text to build a quiz from.");
-  const { refund } = await meter(req, "quiz");
-
   const count = Math.min(Math.max(parseInt(b.questionCount, 10) || 5, 1), 60);   // the app offers 5-60
+  const { refund } = await meter(req, "quiz", { cost: credits.quizCost(count) });   // 1 credit per 20 questions
   const type = ["MULTIPLE_CHOICE", "TRUE_FALSE", "SHORT_ANSWER"].includes(b.questionType) ? b.questionType : "MULTIPLE_CHOICE";
   const difficulty = ["Easy", "Medium", "Hard"].includes(b.difficulty) ? b.difficulty : "Medium";
   const title = ai.clip(b.title || "AI Quiz", 120);
@@ -170,8 +172,8 @@ app.post("/api/generate-quiz", wrap(async (req, res) => {
 
   // One model call writes `n` questions from `text`.
   const generate = async (n, text) => {
-    const raw = await ai.claude({
-      feature: "quiz",
+    const raw = await ai.chat({
+      feature: "quiz", source: b.source, json: true,
       system: `You write quizzes from study material. Reply with ONLY a JSON object, no markdown: {"title": string, "questions": [{"question": string, "options": string[], "correctAnswerIndex": number, "modelAnswer": string, "explanation": string}]}. Write exactly ${n} ${difficulty.toLowerCase()} questions; ${shape}. ${explain ? 'Each "explanation" is one short sentence.' : 'Set "explanation" to "".'} Only use facts found in the material.`,
       messages: [{ role: "user", content: `Quiz title: ${title}\n\nMaterial:\n${text}` }],
       maxTokens: Math.min(600 + n * 260, 9000),
@@ -213,7 +215,7 @@ app.post("/api/generate-quiz", wrap(async (req, res) => {
 
 // ───────────── AI: tutor (Premium unlimited; Free & Lite unlock messages by watching rewarded ads) ─────────────
 app.post("/api/tutor/chat", wrap(async (req, res) => {
-  // Android sends plain text messages or Claude-compatible content blocks for
+  // Android sends plain text messages or image/text content blocks for
   // reviewed image attachments and extracted text/CSV files.
   const normalizeMessage = (m) => {
     if (!m || !["user", "assistant"].includes(m.role)) return null;
@@ -234,7 +236,7 @@ app.post("/api/tutor/chat", wrap(async (req, res) => {
       } else if (b.type === "image" && b.source && b.source.type === "base64") {
         const mime = String(b.source.media_type || "image/jpeg").toLowerCase();
         const data = String(b.source.data || "");
-        // Limit decoded image payloads and allow only formats supported by Claude.
+        // Limit decoded image payloads and allow only formats the AI accepts.
         if (!["image/jpeg", "image/png", "image/webp", "image/gif"].includes(mime) ||
             !/^[A-Za-z0-9+/]+={0,2}$/.test(data) || data.length > 4_000_000) {
           throw new ApiError(400, "BAD_IMAGE", "The attached image is invalid or too large. Please choose a smaller image.");
@@ -259,8 +261,8 @@ app.post("/api/tutor/chat", wrap(async (req, res) => {
 
   const { refund } = await meter(req, "tutor");
   try {
-    const reply = ai.sanitizeSvgBlocks(await ai.claude({
-      feature: "tutor",
+    const reply = ai.sanitizeSvgBlocks(await ai.chat({
+      feature: "tutor", source: req.body.source,
       system,
       messages: msgs,
       maxTokens: 1800,
@@ -274,10 +276,10 @@ app.post("/api/tutor/chat", wrap(async (req, res) => {
 app.post("/api/tutor/notes", wrap(async (req, res) => {
   const topic = ai.clip(req.body.topic, 500).trim();
   if (topic.length < 2) throw new ApiError(400, "TOPIC_REQUIRED", "Enter a topic for your study notes.");
-  const { premium, refund } = await meter(req, "tutor");
+  const { premium, refund } = await meter(req, "notes");
   try {
-    const notes = await ai.claude({
-      feature: "tutor",
+    const notes = await ai.chat({
+      feature: "notes", source: req.body.source,
       system: "You are ReadIQ Tutor, an expert study-notes writer. Create accurate, well-organized study notes for the requested topic. Use a clear title, short introduction, meaningful section headings, definitions, key points, examples, and a concise revision summary. Use plain text with readable headings and bullets. Explain at an accessible student level. Do not invent citations or claim facts you cannot support. If the topic is ambiguous, state the interpretation you used.",
       messages: [{ role: "user", content: "Create comprehensive but easy-to-revise study notes on: " + topic }],
       maxTokens: premium ? 3600 : 2400,
@@ -298,7 +300,8 @@ app.post("/api/tts", wrap(async (req, res) => {
   if (!text) throw new ApiError(400, "NO_TEXT", "There's no text to read.");
   const v = VOICES[req.body.voiceStyle] || VOICES.default;
   const { refund } = await meter(req, "voice");
-  const model = process.env.OPENAI_TTS_MODEL || "tts-1";
+  const isBook = String(req.body.source || "").toLowerCase() === "book";                       // novels and books: better-sounding model
+  const model = isBook ? (process.env.OPENAI_TTS_MODEL_BOOK || "gpt-4o-mini-tts") : (process.env.OPENAI_TTS_MODEL || "tts-1");
   const ckey = cache.keyFor("tts", model, JSON.stringify(v), text);            // the same page read in the same voice is reused
   const hit = await cache.getBuf("tts", ckey);
   if (hit) { metrics.record({ feature: "tts", cached: true }); return res.type("audio/mpeg").send(hit); }
@@ -307,7 +310,10 @@ app.post("/api/tts", wrap(async (req, res) => {
     const r = await fetch("https://api.openai.com/v1/audio/speech", {
       method: "POST",
       headers: { Authorization: `Bearer ${process.env.OPENAI_API_KEY}`, "content-type": "application/json" },
-      body: JSON.stringify({ model, input: text, response_format: "mp3", ...v }),
+      body: JSON.stringify(model.startsWith("gpt-4o")
+        ? { model, input: text, response_format: "mp3", voice: v.voice,   // this model takes style instructions instead of speed
+            instructions: v.speed && v.speed < 1 ? "Read calmly and a little slowly, like an audiobook narrator." : v.speed > 1 ? "Read with energy." : "Read clearly and naturally, like an audiobook narrator." }
+        : { model, input: text, response_format: "mp3", ...v }),
       signal: AbortSignal.timeout(55_000),
     });
     if (!r.ok) { console.error("TTS error", r.status, (await r.text()).slice(0, 300)); throw new ApiError(502, "VOICE_FAILED", "Voice generation failed. Please try again."); }
@@ -345,10 +351,10 @@ app.post("/api/transcribe-audio", wrap(async (req, res) => {
     if (!r.ok) { console.error("STT error", r.status, (await r.text()).slice(0, 300)); throw new ApiError(502, "STT_FAILED", "Transcription failed. Please try again."); }
     let text = String((await r.json()).text || "").trim();
     let cleaned = false;
-    if (text && text.length < 60_000 && process.env.ANTHROPIC_API_KEY) {
+    if (text && text.length < 60_000) {
       try {
-        text = await ai.claude({
-          feature: "transcribe_clean",
+        text = await ai.chat({
+          feature: "transcribe_clean", source: "book",
           system: "You clean up speech transcripts. Fix punctuation, capitalization and paragraph breaks and remove filler words. Never add, remove or change facts. Reply with only the cleaned transcript.",
           messages: [{ role: "user", content: text }], maxTokens: 8000,
         }) || text;
@@ -388,6 +394,7 @@ app.get("/api/credits", wrap(async (req, res) => {
   res.json({ success: true, ...(await credits.getBalance(req.uid, await ctxOf(req.uid))) });
 }));
 
+// A finished rewarded ad = +2 Silver, up to 5 a day.
 // NOTE: trusts the app to say an ad finished (capped per day). Add AdMob server-side verification before launch.
 app.post("/api/credits/reward", wrap(async (req, res) => {
   res.json({ success: true, balance: await credits.claimAdReward(req.uid, await ctxOf(req.uid)) });
@@ -396,15 +403,34 @@ app.post("/api/credits/reward", wrap(async (req, res) => {
 app.get("/api/ai-usage", wrap(async (req, res) => {
   const ctx = await ctxOf(req.uid);
   res.json({ success: true, isPremium: ctx.unmetered, enforcement: { blocking: true },
-    features: await credits.usageReport(req.uid, ctx) });
+    features: await credits.usageReport(req.uid, ctx), wallet: await credits.getBalance(req.uid, ctx) });
 }));
 
-// ───────────── 1-hour feature pass (AI Tutor) ─────────────
-// NOTE: like rewarded-ad credits, this trusts the app to say an ad finished (capped per day).
-app.post("/api/feature-pass", wrap(async (req, res) => {
-  if (req.body.feature !== "tutor") throw new ApiError(400, "BAD_FEATURE", "That feature doesn't use a server pass.");
-  const until = await credits.grantTutorPass(req.uid);
-  res.json({ success: true, feature: "tutor", until });
+// ───────────── Free users: 1-hour pass, paid with credits (Lite and Premium don't need one) ─────────────
+app.post("/api/pass/start", wrap(async (req, res) => {
+  res.json({ success: true, ...(await credits.buyPass(req.uid, await ctxOf(req.uid))) });
+}));
+// The old "watch an ad for a 1-hour pass" is gone; old app versions get a clear message.
+app.post("/api/feature-pass", wrap(async () => {
+  throw new ApiError(410, "UPDATE_REQUIRED", "Please update ReadIQ: ads now earn credits, and a 1-hour pass costs credits.");
+}));
+
+// ───────────── Gold: earned from time in the app ─────────────
+app.post("/api/gold/heartbeat", wrap(async (req, res) => {
+  res.json({ success: true, ...(await credits.heartbeat(req.uid, await ctxOf(req.uid), req.body.seconds)) });
+}));
+app.post("/api/gold/redeem", wrap(async (req, res) => {
+  const out = await credits.redeemGold(req.uid, req.body.days);
+  res.json({ success: true, ...out });
+}));
+
+// ───────────── Brain Duel: earn Silver ─────────────
+app.get("/api/duel/subjects", (_q, r) => r.json({ success: true, subjects: Object.keys(duel.SUBJECTS), rounds: duel.ROUNDS }));
+app.post("/api/duel/start", wrap(async (req, res) => {
+  res.json({ success: true, ...(await duel.startDuel(req.uid, await ctxOf(req.uid), String(req.body.subject || "general"))) });
+}));
+app.post("/api/duel/finish", wrap(async (req, res) => {
+  res.json(await duel.finishDuel(req.uid, await ctxOf(req.uid), req.body.duelId, req.body.answers));
 }));
 
 // ───────────── Welcome trial (7 days of Premium, once per account) ─────────────

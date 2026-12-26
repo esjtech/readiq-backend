@@ -26,7 +26,7 @@ The bottom bar has three tabs: Home, Library, Profile.
 
 ## 4. Offline mode vs Online mode
 - Offline Mode: works without internet. Read PDFs, read aloud with the phone's own voices, basic (local) quizzes, convert Word/text files to PDF on the phone.
-- Online Mode (Lite or Premium, or a 1-hour pass): adds AI summaries, smart AI quiz generation, online conversion, AI voices and other AI tools. Needs internet.
+- Online Mode (Lite or Premium, or a Free account with an active 1-hour pass): adds AI summaries, smart AI quiz generation, online conversion, AI voices and other AI tools. Needs internet.
 - Switch any time from Home: tap "Change" next to the mode shown under the plan name.
 
 ## 5. Home tab
@@ -98,7 +98,7 @@ Needs no mobile data: both phones must be on the same Wi-Fi.
 - To send: Library > share button > "Pick PDF", then "Generate Share QR". The other person opens receive, taps to scan, and scans your QR code. Keep both screens open until "Received Successfully!".
 - To receive: Library > download button > scan the sender's QR code. Received files appear in your Library.
 - "Share Document" can also make a QR link that expires in 7 days.
-File sharing is a Lite feature (Premium includes it); Free users can use it free for 1 hour after watching one ad.
+File sharing is a Lite feature (Premium includes it). Free accounts see an upgrade prompt; watching ads does not unlock it.
 
 ## 12. Book Explorer
 150 free classic books from Project Gutenberg (public domain, mostly published before about 1928). Search or browse, open a book, then "Read", "Summarise" (AI summary) or "Ask Tutor". Books that are not public domain show "Full text not available".
@@ -109,8 +109,15 @@ Plans:
 - Lite: ₦2,500 per year. With ads. 10 AI credits a day plus rewarded ads. Unlocks the online features.
 - Premium: ₦1,300 per month or ₦14,000 per year. No ads, unlimited AI use, AI Tutor, Book Explorer, Voice Player, Audio to PDF, extra colour themes and more.
 - Every new account gets 7 days of Premium free.
-AI credits reset every day at midnight (Nigeria time). Roughly: a summary 1, a quiz 2, a voice request 2, an audio transcription 3. The Home screen and readers show "AI credits: x left - Ads: y left". Watching a rewarded ad adds 2 credits, up to 5 ads a day.
-Premium/Lite features for free users: tapping a locked feature shows a prompt. Choose "Upgrade", or "Watch ad - 1 hour" to use that feature free for one hour. The AI Tutor pass allows up to 40 messages in that hour and up to 6 passes a day.
+Credits (Free and Lite): every use of an AI feature costs 1 credit (a summary, a voice read, an audio transcription, a tutor message, a set of study notes). A quiz costs 1 credit for every 20 questions, rounded up (up to 20 questions = 1, 21 to 40 = 2, 41 to 60 = 3). Premium never uses credits.
+Where credits come from:
+- Daily credits: Free gets 10 and Lite gets 20 every day; they reset at midnight Nigeria time.
+- Silver: earned by watching a rewarded ad (+2 Silver per ad, up to 5 ads a day) and by winning Brain Duel games. Silver never expires.
+- Gold: earned just by using the app. Every 24 hours spent in the app (screen on, app open) earns 2 Gold, and time counts up to 4 hours a day. Gold never expires. 1 Gold is worth 5 Silver, and 7 Gold can be exchanged for 1 day of Premium (on the Wallet screen, "Redeem Gold").
+Credits are spent in this order: daily credits, then Silver, then Gold.
+1-hour pass (Free only): a Free account needs a 1-hour pass before it can use an AI feature. A pass costs 5 credits and lasts one hour; features used during the pass still cost their normal credits. Up to 6 passes a day. Lite and Premium do not need a pass. There is no longer a "watch an ad for an hour" option.
+Brain Duel: a quick 8-question game against a bot, in a subject you pick (general knowledge, science, maths, English, history and geography, or computing). Each question has 12 seconds. Starting a duel costs 2 credits (Premium plays free). Win to earn Silver: 4 Silver for a win, 5 for a perfect score, 2 for a draw, none for a loss. Up to 8 duels and 20 Silver a day from the game. Answers that are impossibly fast earn nothing.
+The Home screen and readers show your credits and Silver/Gold. If you run out: watch an ad, play Brain Duel, wait for tomorrow's daily credits, or upgrade.
 Subscribe: Profile > "Subscription" (or the upgrade prompt), choose a plan and pay with Paystack (card or bank options). Plans do NOT renew automatically; renew from the same screen and the new time is added after your current time.
 Redeem code: on the Subscription screen type the code in "Redeem code" and tap redeem. Each code can be used once and adds the stated number of days.
 Payment trouble: if you were charged but the plan is not active, wait a minute, reopen the Subscription screen, and if it still isn't active contact support with your payment reference.
@@ -130,7 +137,9 @@ The welcome, login, sign-up, forgot-password, terms and mode-selection screens a
 - Why is the voice robotic/missing offline? Offline voices come from your phone. Open "Voice Settings" and pick another installed voice; install more voices in your phone's text-to-speech settings.
 - How do I make a quiz? Section 8.
 - Why did my quiz fail? File over 15 MB, too many pages, no internet in Online mode, or no AI credits left. Try a smaller page range.
-- I ran out of AI credits. Watch a rewarded ad (adds 2), wait for tomorrow's reset, or upgrade to Premium for unlimited use.
+- I ran out of AI credits. Watch a rewarded ad (+2 Silver), play Brain Duel to win Silver, collect Gold by using the app, wait for tomorrow's daily credits, or upgrade.
+- What is Silver / Gold? Silver comes from ads and Brain Duel; Gold comes from time spent in the app. Both are credits that never expire. 1 Gold = 5 Silver, and 7 Gold = 1 day of Premium.
+- What is the 1-hour pass? Free accounts pay 5 credits for one hour of AI feature access. Lite and Premium don't need it.
 - How do I remove ads? Premium is ad-free.
 - How do I change the theme? Profile > Theme.
 - How do I switch mode? Home > "Change".

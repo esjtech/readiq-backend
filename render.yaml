@@ -11,9 +11,11 @@ services:
         value: 20
       - key: FIREBASE_SERVICE_ACCOUNT
         sync: false
-      - key: ANTHROPIC_API_KEY
+      - key: OPENAI_API_KEY      # all AI: tutor, quizzes, summaries, notes, voice and transcription
         sync: false
-      - key: OPENAI_API_KEY      # optional: AI voice + audio transcription
+      - key: AI_MODEL            # optional. Default gpt-5.4-mini (study features)
+        sync: false
+      - key: AI_MODEL_BOOK       # optional. Default gpt-5.6-luna (novels and books: cheaper)
         sync: false
       - key: REDIS_URL            # optional: Render Key Value "Internal Connection URL" or Upstash rediss:// URL
         sync: false

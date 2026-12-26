@@ -158,9 +158,9 @@ test("metrics: counts calls, cache hits and errors and estimates the AI cost", a
   const s = r.features.summary;
   assert.equal(s.calls, 3); assert.equal(s.cached, 1); assert.equal(s.errors, 1);
   assert.equal(s.inputTokens, 1_000_000); assert.equal(s.outputTokens, 100_000);
-  assert.equal(s.estimatedCostUsd, 4.5);                       // 1M in x $3 + 0.1M out x $15
+  assert.equal(s.estimatedCostUsd, 1.2);                       // 1M in x $0.75 + 0.1M out x $4.50 (default OpenAI model prices)
   assert.equal(r.features.tts.estimatedCostUsd, 30);           // 2M characters x $15 per 1M
-  assert.equal(r.estimatedCostUsd, 34.5);
+  assert.equal(r.estimatedCostUsd, 31.2);
   assert.equal(r.http["2xx"], 1); assert.equal(r.http["429"], 1); assert.equal(r.http["5xx"], 1);
 });
 

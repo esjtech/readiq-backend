@@ -5,8 +5,8 @@ Firebase Auth verifies every request; Firestore stores user + subscription data;
 
 | Endpoint | What it does |
 |---|---|
-| POST /api/summarize, /api/generate-quiz | Claude: summaries and quizzes (costs credits) |
-| POST /api/tutor/chat | Claude tutor; text, image and extracted text/CSV attachments supported |\n| POST /api/tutor/notes | Claude creates topic-based study notes for PDF export in the app |
+| POST /api/summarize, /api/generate-quiz | OpenAI: summaries and quizzes (costs credits; quiz = 1 per 20 questions) |
+| POST /api/tutor/chat | OpenAI tutor; text, image and extracted text/CSV attachments supported |\n| POST /api/tutor/notes | OpenAI creates topic-based study notes for PDF export in the app |
 | POST /api/tts, /api/transcribe-audio | OpenAI voice / speech-to-text (optional) |
 | GET /api/credits, POST /api/credits/reward, GET /api/ai-usage | Daily credit balance |
 | POST /api/start-trial | One-time 7-day Premium trial (everything unlocked, no ads) |
@@ -45,8 +45,8 @@ Run the tests with `npm test`.
 
 ## ReadIQ app compatibility update
 This backend matches the latest Android app's Tutor requests:
-- `/api/tutor/chat` accepts regular text messages and Anthropic-compatible `content` arrays containing text and base64 image blocks (`image/jpeg`, `image/png`, `image/webp`, `image/gif`). Image payloads are validated and capped at 4 MB encoded.
-- Text/file blocks from Android's attachment preview flow are passed to Claude as text; the backend does not receive the original CSV or document binary from Tutor attachments, only app-extracted text.
+- `/api/tutor/chat` accepts regular text messages and `content` arrays (the backend converts them to OpenAI format) containing text and base64 image blocks (`image/jpeg`, `image/png`, `image/webp`, `image/gif`). Image payloads are validated and capped at 4 MB encoded.
+- Text/file blocks from Android's attachment preview flow are passed to the AI as text; the backend does not receive the original CSV or document binary from Tutor attachments, only app-extracted text.
 - `/api/tutor/notes` accepts JSON `{ "topic": "..." }` and returns `{ "success": true, "topic": "...", "notes": "..." }`. The Android app uses these notes to offer PDF save/export.
 - Android PPTX and CSV to PDF conversion uses the app's local text extraction and PDF generation path; the existing backend document conversion endpoint remains for supported uploaded document types.
 
@@ -54,3 +54,21 @@ This backend matches the latest Android app's Tutor requests:
 Set `CORS_ORIGINS` in Render to the exact deployed website origins, comma-separated and without trailing slashes, for example:
 `https://readiq.com.ng,https://www.readiq.com.ng`
 Only those browser origins receive CORS headers and OPTIONS preflight responses. Native Android calls without an Origin header continue to work. Never use `*` for this authenticated API.
+
+
+## Credits, passes, Gold and Brain Duel (v49 economy)
+| Endpoint | Purpose |
+|---|---|
+| GET /api/credits | Wallet: balance, daily, silver, gold, ads left, pass state |
+| POST /api/credits/reward | A finished rewarded ad: +2 Silver (5 a day) |
+| POST /api/pass/start | Free users: buy a 1-hour pass for 5 credits (no-op for Lite/Premium) |
+| POST /api/gold/heartbeat `{seconds}` | App sends foreground seconds about once a minute; 2 Gold per 24h, 4h/day cap |
+| POST /api/gold/redeem `{days}` | 7 Gold = 1 day of Premium |
+| GET /api/duel/subjects, POST /api/duel/start `{subject}` (costs 2 credits; Premium free), POST /api/duel/finish `{duelId, answers:[{choice,ms}]}` | Brain Duel, graded on the server |
+| POST /api/feature-pass | Removed (returns 410 UPDATE_REQUIRED) |
+
+New error codes: `PASS_REQUIRED` (402, Free needs a pass), `AI_LIMIT_REACHED` (429, out of credits), `NOT_ENOUGH_GOLD`, `LITE_ACTIVE`, `DUEL_LIMIT_REACHED`, `DUEL_EXPIRED`.
+
+Send `"source": "book"` on summarize, tutor, notes, quiz and tts requests made while reading a novel or book: those use the cheaper `AI_MODEL_BOOK` and the better-sounding `OPENAI_TTS_MODEL_BOOK` voice.
+
+Render environment (all optional unless noted): `OPENAI_API_KEY` (required), `AI_MODEL`, `AI_MODEL_BOOK`, `AI_REASONING_EFFORT`, `OPENAI_TTS_MODEL`, `OPENAI_TTS_MODEL_BOOK`, `FREE_DAILY_CREDITS`, `LITE_DAILY_CREDITS`, `PASS_COST_CREDITS`, `PASS_MINUTES`, `MAX_PASSES_PER_DAY`, `AD_REWARD_SILVER`, `MAX_REWARDED_ADS_PER_DAY`, `GOLD_SECONDS_PER_GOLD`, `GOLD_DAILY_CAP_SECONDS`, `GOLD_PER_PREMIUM_DAY`, `MAX_DUELS_PER_DAY`, `MAX_DUEL_SILVER_PER_DAY`, `DUEL_COST_CREDITS`, `DUEL_PRIZE_WIN`, `DUEL_PRIZE_PERFECT`, `DUEL_PRIZE_DRAW`, `DUEL_PRIZE_LOSS`. `ANTHROPIC_API_KEY` is no longer used and can be deleted.
