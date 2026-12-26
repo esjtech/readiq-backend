@@ -37,6 +37,31 @@ service cloud.firestore {
                                    || resource.data.recipientId == request.auth.uid);
     }
 
+    // QR document sharing (used by the Android app and the website)
+    match /shared_documents/{id} {
+      allow get: if signedIn();
+      allow create: if signedIn() && request.resource.data.senderUid == request.auth.uid;
+      allow update: if signedIn() && resource.data.active == true
+                    && request.resource.data.redeemedByUid == request.auth.uid
+                    && request.resource.data.active == false
+                    && request.resource.data.diff(resource.data).affectedKeys()
+                         .hasOnly(['redeemed', 'redeemedByUid', 'redeemedAt', 'active']);
+      allow delete: if signedIn() && resource.data.senderUid == request.auth.uid;
+    }
+
+    // Website "Send & Receive": only the connection handshake is stored, never the files
+    match /web_transfers/{code} {
+      allow create: if signedIn() && request.resource.data.senderId == request.auth.uid;
+      allow get: if signedIn() && (resource == null
+                    || resource.data.senderId == request.auth.uid
+                    || !('receiverId' in resource.data)
+                    || resource.data.receiverId == request.auth.uid);
+      allow update: if signedIn() && !('receiverId' in resource.data)
+                    && request.resource.data.receiverId == request.auth.uid
+                    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['receiverId', 'answer']);
+      allow delete: if signedIn() && (resource == null || resource.data.senderId == request.auth.uid);
+    }
+
     // Backend-only collections (credits, payments, promo codes)
     match /{document=**} { allow read, write: if false; }
   }

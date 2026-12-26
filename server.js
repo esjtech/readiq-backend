@@ -548,6 +548,26 @@ app.post("/api/redeem-code", wrap(async (req, res) => {
     message: `Code accepted! You have ${r.tier === "PREMIUM" ? "Premium" : "Lite"} until ${when}.` });
 }));
 
+// ───────────── Book downloads for the website ─────────────
+// Browsers can't download from gutenberg.org directly (no CORS), so Premium users fetch through here.
+// Only a numeric book id is accepted, so this can't be used to fetch anything else.
+app.get("/api/books/:id/epub", ratelimit.userLimiter({ name: "books", max: 10, windowSec: 60 }), wrap(async (req, res) => {
+  if (!/^[1-9]\d{0,6}$/.test(req.params.id)) throw new ApiError(400, "BAD_BOOK", "That book isn't valid.");
+  if (subscriptionOf(await loadUser(req.uid)).tier !== "PREMIUM") throw new ApiError(403, "PREMIUM_ONLY", "Book Library is a ReadIQ Premium feature.");
+  const MAX = 30 * 1024 * 1024;
+  let r;
+  try { r = await fetch(`https://www.gutenberg.org/ebooks/${req.params.id}.epub.images`, { signal: AbortSignal.timeout(45_000) }); }
+  catch { throw new ApiError(504, "BOOK_UNAVAILABLE", "Project Gutenberg didn't respond. Please try again."); }
+  if (!r.ok || Number(r.headers.get("content-length") || 0) > MAX) throw new ApiError(502, "BOOK_UNAVAILABLE", "That book can't be downloaded right now.");
+  const parts = []; let size = 0;
+  for await (const chunk of r.body) {
+    size += chunk.length;
+    if (size > MAX) throw new ApiError(502, "BOOK_UNAVAILABLE", "That book is too large to download.");
+    parts.push(chunk);
+  }
+  res.type("application/epub+zip").send(Buffer.concat(parts));
+}));
+
 app.use("/api", (_q, r) => sendError(r, new ApiError(404, "NOT_FOUND", "Unknown endpoint.")));
 app.use((err, _q, r, _n) => sendError(r, err));
 
