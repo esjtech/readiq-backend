@@ -9,7 +9,7 @@ Firebase Auth verifies every request; Firestore stores user + subscription data;
 | POST /api/tutor/chat | OpenAI tutor; text, image and extracted text/CSV attachments supported |\n| POST /api/tutor/notes | OpenAI creates topic-based study notes for PDF export in the app |
 | POST /api/tts, /api/transcribe-audio | OpenAI voice / speech-to-text (optional) |
 | GET /api/credits, POST /api/credits/reward, GET /api/ai-usage | Daily credit balance |
-| POST /api/start-trial | One-time 7-day Premium trial (everything unlocked, no ads) |
+| POST /api/start-trial | One-time 7-day Premium trial. OFF by default; set `TRIALS_ENABLED=true` to turn it on |
 | POST /api/init-payment, /api/verify-payment | Paystack checkout + verification (+ /webhook/paystack) |
 | POST /api/redeem-code | Promo/gift codes |
 | POST /api/convert-doc-to-pdf, GET /files/<token>.pdf | Word/HTML/text to PDF (.txt built in; others via ConvertAPI). 5 a day free/Lite, 30 Premium |

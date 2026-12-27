@@ -11,7 +11,7 @@ The app and server expect these exact product IDs:
 | `readiq_premium_monthly` | ReadIQ Premium Monthly | `monthly` (auto-renewing) | 1 month | 1,700 |
 | `readiq_premium_annual` | ReadIQ Premium Annual | `yearly` (auto-renewing) | 1 year | 18,360 |
 
-Activate each base plan. Make Lite a yearly auto-renewing subscription (not a one-time purchase). Use one base plan per product, with no free-trial offer (the app already gives a 7-day trial).
+Activate each base plan. Make Lite a yearly auto-renewing subscription (not a one-time purchase). Use one base plan per product, with no free-trial offer (the app has no trial right now).
 Subscriptions only work once a build with the billing library is uploaded to a testing track.
 
 ## 2. Let the server check purchases

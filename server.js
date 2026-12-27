@@ -461,6 +461,8 @@ app.post("/api/duel/finish", wrap(async (req, res) => {
 
 // ───────────── Welcome trial (7 days of Premium, once per account) ─────────────
 app.post("/api/start-trial", wrap(async (req, res) => {
+  // Switched off for now. Set TRIALS_ENABLED=true in Render to hand the welcome trial out again.
+  if (process.env.TRIALS_ENABLED !== "true") throw new ApiError(403, "TRIAL_DISABLED", "The welcome trial isn't available right now.");
   const ref = userRef(req.uid);
   const out = await db.runTransaction(async (t) => {
     const d = (await t.get(ref)).data() || {};

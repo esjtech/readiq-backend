@@ -19,7 +19,7 @@ The bottom bar has three tabs: Home, Library, Profile.
 ## 3. Accounts and first steps
 - Sign up with name, email, date of birth, gender and a password, or continue with Google. Log in with the same email/password or Google.
 - Forgot password: on the login screen tap "Forgot password?", enter your email, and open the reset link we send. (Not available for Google-linked accounts, which have no ReadIQ password.)
-- Welcome gift: every new account gets 7 days of Premium completely free (everything in Lite and Premium, no ads). After 7 days the account becomes Free unless the student subscribes.
+- There is no free Premium trial at the moment. New accounts start on the Free plan. Premium days can still be earned (Gold, Silver for Premium members) or redeemed with a code.
 - Choose Your Study Mode (shown after signing in): "Offline Mode" or "Online Mode" (see section 4). It can be changed later from Home using "Change".
 - The first time on each screen, a short guided tour appears. Profile > "Replay app guide" replays all tours.
 - Each account's files, tutor history, settings and usage are kept separate on a phone. Logging out does not delete them; logging back in restores them.
@@ -108,7 +108,7 @@ Plans:
 - Free: with ads. A few AI credits every day. Can earn more by watching rewarded ads.
 - Lite: ₦2,999 per year. With ads. 10 AI credits a day plus rewarded ads. Unlocks the online features.
 - Premium: ₦1,700 per month or ₦18,360 per year (10% off). No ads, unlimited AI use, AI Tutor, Book Explorer, Voice Player, Audio to PDF, extra colour themes and more.
-- Every new account gets 7 days of Premium free.
+- New accounts start on the Free plan (the welcome trial is switched off for now).
 Credits (Free and Lite): every use of an AI feature costs 1 credit (a summary, a voice read, an audio transcription, a tutor message, a set of study notes). A quiz costs 1 credit for every 20 questions, rounded up (up to 20 questions = 1, 21 to 40 = 2, 41 to 60 = 3). Premium never uses credits.
 Where credits come from:
 - Daily credits: Free gets 10 and Lite gets 20 every day; they reset at midnight Nigeria time.
@@ -153,3 +153,5 @@ The welcome, login, sign-up, forgot-password, terms and mode-selection screens a
 - If a feature seems broken, suggest updating the app, checking internet, then contacting support.
 
 Premium and Brain Duel: Premium members play Brain Duel for free. Their Silver can be swapped in the Wallet for Premium time: 100 Silver gives 14 days and 200 Silver gives 30 days, added to the end of the current plan.
+
+- Books can be read aloud with the device voice (free) or an AI voice (more natural). Change it with the mic button at the top of the book reader. AI voice uses 1 credit for about 3 to 4 minutes of listening; Premium members don't use credits.
