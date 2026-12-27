@@ -28,7 +28,9 @@ Create a single custom code: `FIREBASE_SERVICE_ACCOUNT='<json>' node scripts/cre
 Costs: summary 1, tutor message 1, quiz 2, voice 2, transcription 3.
 AI Tutor: Premium is unlimited. Free and Lite watch one rewarded ad for a 1-hour pass (up to 40 messages per pass, 6 passes a day). Other premium/lite features are unlocked in the app for 1 hour per rewarded ad.
 Tune with env vars: `FREE_DAILY_CREDITS`, `LITE_DAILY_CREDITS`, `AD_REWARD_CREDITS`, `MAX_REWARDED_ADS_PER_DAY`, `PRICE_*`.
-Payments are one-off Paystack charges that add time to the plan (no automatic renewal).
+Plans are Google Play subscriptions (Lite yearly, Premium monthly or yearly). They renew automatically until cancelled; the server re-checks each one with Google Play and sets the expiry from Google's own date.
+
+On the website, plans are paid with Paystack. A website purchase can also renew automatically (card only) when the Paystack plan codes `PAYSTACK_PLAN_LITE_YEARLY`, `PAYSTACK_PLAN_MONTHLY` and `PAYSTACK_PLAN_ANNUAL` are set; each plan's amount and interval must match the prices in `lib/plans.js`. Without them, website payments are one-off and add time to the plan. `POST /api/subscription/cancel` and `/api/subscription/manage` turn renewal off.
 
 ## Redis (request management)
 Set `REDIS_URL` and the API shares these across every instance and keeps them over restarts. Without it everything still works from memory (and resets on restart).
@@ -56,7 +58,7 @@ Set `CORS_ORIGINS` in Render to the exact deployed website origins, comma-separa
 Only those browser origins receive CORS headers and OPTIONS preflight responses. Native Android calls without an Origin header continue to work. Never use `*` for this authenticated API.
 
 
-## Credits, passes, Gold and Brain Duel (v49 economy)
+## Credits, passes, Gold and Brain Duel (v50 economy)
 | Endpoint | Purpose |
 |---|---|
 | GET /api/credits | Wallet: balance, daily, silver, gold, ads left, pass state |

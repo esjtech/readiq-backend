@@ -19,3 +19,11 @@ Kept from yours: CORS allowlist, /api/tutor/notes, image content arrays in tutor
 
 ## Not tested live
 OpenAI, Firestore and Redis were not called from here. `npm test` (20 tests) uses a fake database and fake fetch.
+
+---
+# v50 merge
+v50 = the v49 Android-economy backend (Google Play Billing, `/privacy`, `/delete-account`, Silver-for-Premium-days, Brain Duel for Premium) merged with the v49 website backend:
+- Paystack automatic renewal for the website (`lib/subscriptions.js`, `PAYSTACK_PLAN_*`), `/api/subscription/cancel` and `/manage`.
+- `GET /api/books/:id/epub` (Premium book downloads for the website).
+- Firestore rules for `shared_documents` and `web_transfers`; `autoRenew` is a server-only field.
+- `storage-cors.json`, and the matching subscription tests.

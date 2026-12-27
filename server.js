@@ -11,6 +11,8 @@ const duel = require("./lib/duel");
 const ai = require("./lib/ai");
 const paystack = require("./lib/paystack");
 const { redeemCode } = require("./lib/redeem");
+const { makeSubscriptions } = require("./lib/subscriptions");
+const subs = makeSubscriptions({ db, paystack });
 const { buildTutorSystem } = require("./lib/tutorPrompt");
 const { convertToPdf, docKind } = require("./lib/convert");
 const fileStore = require("./lib/fileStore");
@@ -91,12 +93,16 @@ app.post("/webhook/paystack", async (req, res) => {
     if (ev.event === "charge.success" && ev.data?.reference) {
       const ref = db.collection("payments").doc(String(ev.data.reference));
       const snap = await ref.get();
-      if (snap.exists && snap.data().status !== "PAID") {
+      if (!snap.exists) await subs.renewal(ev.data); // a charge Paystack made by itself
+      else {
         const v = { status: ev.data.status, currency: ev.data.currency, amountKobo: Number(ev.data.amount) };
-        if (paidInFull(v, snap.data())) await grantPayment(ref);
-        else console.error("Webhook: payment doesn't match plan price", ev.data.reference);
+        if (!paidInFull(v, snap.data())) console.error("Webhook: payment doesn't match plan price", ev.data.reference);
+        else {
+          await grantPayment(ref);
+          await subs.linkFirstCharge(snap.data(), ev.data);
+        }
       }
-    }
+    } else if (ev.event && ev.data) await subs.event(ev.event, ev.data);
     res.sendStatus(200);
   } catch (e) {
     console.error("Webhook error", e.message);
@@ -442,6 +448,7 @@ app.post("/api/gold/redeem", wrap(async (req, res) => {
 app.get("/api/duel/subjects", (_q, r) => r.json({ success: true, subjects: Object.keys(duel.SUBJECTS), rounds: duel.ROUNDS }));
 // Called by the app when someone deletes their account: removes server-side wallet data.
 app.post("/api/account/delete", wrap(async (req, res) => {
+  await subs.cancel(req.uid); // never delete an account that would go on being charged
   await db.collection("credits").doc(req.uid).delete().catch(() => {});
   res.json({ success: true });
 }));
@@ -475,19 +482,28 @@ app.post("/api/init-payment", wrap(async (req, res) => {
   const email = req.email || String(req.body.email || "").trim();
   if (!email) throw new ApiError(400, "NO_EMAIL", "We need an email address on your account to take payment.");
 
+  const current = (await userRef(req.uid).get()).data();
+  if (subs.isRenewing(current)) {
+    throw new ApiError(409, "ALREADY_RENEWING", "You have a plan that renews automatically. Turn off renewal first.");
+  }
+  // Only the website asks for this. If it isn't set up, the reply says so and the person chooses again.
+  const paystackPlan = req.body.autoRenew === true ? await subs.planFor(planKey) : "";
+
   const reference = `RIQ${Date.now()}${Math.random().toString(36).slice(2, 8).toUpperCase()}`;
   const init = await paystack.initTransaction({
     amountNaira: plan.amount, email, reference,
     callbackUrl: `${publicUrl()}/api/payment-callback`,
     metadata: { uid: req.uid, plan: planKey },
+    plan: paystackPlan,
   });
 
   await db.collection("payments").doc(reference).set({
     uid: req.uid, plan: planKey, amount: plan.amount, status: "PENDING",
+    autoRenew: !!paystackPlan, planCode: paystackPlan || null,
     transactionReference: reference, createdAt: Date.now(),
   });
   // The app calls the Paystack reference its "transactionReference".
-  res.json({ success: true, checkoutUrl: init.checkoutUrl, transactionReference: reference });
+  res.json({ success: true, checkoutUrl: init.checkoutUrl, transactionReference: reference, autoRenew: !!paystackPlan });
 }));
 
 /** Marks a payment PAID and gives the plan to its owner. Safe to call twice. */
@@ -523,10 +539,19 @@ app.post("/api/verify-payment", wrap(async (req, res) => {
     }
     if (!paidInFull(v, pay)) throw new ApiError(402, "UNDERPAID", "The amount paid doesn't match the plan price. Please contact support.");
     await grantPayment(doc.ref);
+    await subs.linkFirstCharge(pay, v);
   }
 
   const s = subscriptionOf(await loadUser(req.uid));
   res.json({ success: true, tier: s.tier, plan: s.plan, premiumExpiryMs: s.expiry });
+}));
+
+app.post("/api/subscription/cancel", wrap(async (req, res) => {
+  if (!(await subs.cancel(req.uid))) throw new ApiError(404, "NO_SUBSCRIPTION", "You don't have a renewing plan.");
+  res.json({ success: true, message: "Automatic renewal is off. You keep your plan until it ends." });
+}));
+app.post("/api/subscription/manage", wrap(async (req, res) => {
+  res.json({ success: true, url: await subs.manageLink(req.uid) });
 }));
 
 // ───────────── Google Play Billing ─────────────
