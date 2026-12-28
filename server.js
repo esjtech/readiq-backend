@@ -133,7 +133,7 @@ app.use("/api", async (req, res, next) => {
 });
 
 // Per-person limits (shared across instances with Redis) and one-at-a-time guards for slow jobs.
-app.use(["/api/summarize", "/api/generate-quiz", "/api/tutor", "/api/transcribe-audio", "/api/convert-doc-to-pdf"],
+app.use(["/api/summarize", "/api/generate-quiz", "/api/exam", "/api/tutor", "/api/transcribe-audio", "/api/convert-doc-to-pdf"],
   ratelimit.userLimiter({ name: "ai", max: Number(process.env.AI_RATE_PER_MIN || 30), windowSec: 60 }));
 app.use(["/api/duel", "/api/gold", "/api/silver", "/api/pass"], ratelimit.userLimiter({ name: "game", max: Number(process.env.GAME_RATE_PER_MIN || 40), windowSec: 60 }));
 app.use("/api/tts", ratelimit.userLimiter({ name: "tts", max: Number(process.env.TTS_RATE_PER_MIN || 60), windowSec: 60 }));
@@ -225,6 +225,51 @@ app.post("/api/generate-quiz", wrap(async (req, res) => {
 
     if (!questions.length) throw new ApiError(502, "AI_NO_QUESTIONS", "The AI couldn't build questions from this text. Try different material.");
     res.json({ success: true, title: String(parsed.title || title), questions });
+  } catch (e) { await refund(); throw e; }
+}));
+
+// ───────────── Exam practice (WAEC / JAMB style, written by the AI) ─────────────
+const EXAM_SUBJECTS = {
+  "English Language": 1, "Mathematics": 1, "Biology": 1, "Chemistry": 1, "Physics": 1,
+  "Economics": 1, "Government": 1, "Literature in English": 1, "Commerce": 1, "Accounting": 1,
+};
+app.get("/api/exam/subjects", wrap(async (req, res) => {
+  res.json({ success: true, exams: ["JAMB", "WAEC"], subjects: Object.keys(EXAM_SUBJECTS) });
+}));
+app.post("/api/exam/questions", wrap(async (req, res) => {
+  const b = req.body || {};
+  const exam = String(b.exam || "").toUpperCase() === "WAEC" ? "WAEC" : "JAMB";
+  const subject = String(b.subject || "");
+  if (!EXAM_SUBJECTS[subject]) throw new ApiError(400, "BAD_SUBJECT", "Choose a subject from the list.");
+  const topic = ai.clip(String(b.topic || ""), 120).trim();
+  const count = Math.min(Math.max(parseInt(b.questionCount, 10) || 10, 5), 40);
+  const difficulty = ["Easy", "Medium", "Hard"].includes(b.difficulty) ? b.difficulty : "Medium";
+  const { refund } = await meter(req, "quiz", { cost: credits.quizCost(count) });
+  const style = exam === "JAMB"
+    ? "JAMB UTME: objective questions with four options (A to D), concise stems, a mix of recall and problem solving."
+    : "WAEC (WASSCE) objective paper: four options (A to D), syllabus-based, clear and fairly worded.";
+  const generate = async (n) => {
+    const raw = await ai.chat({
+      feature: "quiz", source: "", json: true,
+      system: `You write ORIGINAL exam practice questions for Nigerian secondary school students preparing for ${exam}. Style: ${style} Follow the current Nigerian ${exam} syllabus for the subject. Do NOT copy or quote real past papers; write new questions in the same style. Reply with ONLY a JSON object, no markdown: {"title": string, "questions": [{"question": string, "options": [4 strings], "correctAnswerIndex": 0-3, "explanation": string}]}. Write exactly ${n} ${difficulty.toLowerCase()} questions. Every question has exactly one correct option and a short explanation showing why (and the working for calculations). Never leave out an answer.`,
+      messages: [{ role: "user", content: `Subject: ${subject}${topic ? `\nTopic: ${topic}` : "\nCover the main syllabus topics."}` }],
+      maxTokens: Math.min(600 + n * 300, 9000),
+    });
+    try { return ai.parseJsonObject(raw); }
+    catch { throw new ApiError(502, "AI_BAD_OUTPUT", "The AI returned unreadable questions. Please try again."); }
+  };
+  try {
+    let parts;
+    if (count > 20) { const a = Math.ceil(count / 2); parts = await Promise.all([generate(a), generate(count - a)]); }
+    else parts = [await generate(count)];
+    const questions = parts.flatMap((p) => (Array.isArray(p.questions) ? p.questions : [])).map((q) => {
+      const options = Array.isArray(q.options) ? q.options.map(String).slice(0, 4) : [];
+      let idx = Number.isInteger(q.correctAnswerIndex) ? q.correctAnswerIndex : 0;
+      if (idx < 0 || idx >= options.length) idx = 0;
+      return { question: String(q.question || "").trim(), options, correctAnswerIndex: idx, modelAnswer: "", explanation: String(q.explanation || "") };
+    }).filter((q) => q.question && q.options.length === 4);
+    if (!questions.length) throw new ApiError(502, "AI_NO_QUESTIONS", "The AI couldn't write questions this time. Please try again.");
+    res.json({ success: true, title: `${exam} ${subject}${topic ? " - " + topic : ""} practice`, exam, subject, official: false, questions });
   } catch (e) { await refund(); throw e; }
 }));
 
@@ -438,6 +483,17 @@ app.post("/api/silver/redeem", wrap(async (req, res) => {
   const ctx = await ctxOf(req.uid);
   const r = await credits.redeemSilver(req.uid, ctx, req.body.days);
   res.json({ success: true, ...r, message: `${r.days} days of Premium added.` });
+}));
+app.post("/api/silver/transfer", wrap(async (req, res) => {
+  const ctx = await ctxOf(req.uid);
+  if (!ctx.unmetered) throw new ApiError(403, "PREMIUM_ONLY", "Sending Silver is for Premium members.");
+  const email = String(req.body.toEmail || "").trim().toLowerCase();
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw new ApiError(400, "BAD_EMAIL", "Enter the email address the other person uses for ReadIQ.");
+  let toUid;
+  try { toUid = (await auth.getUserByEmail(email)).uid; }
+  catch { throw new ApiError(404, "USER_NOT_FOUND", "No ReadIQ account uses that email."); }
+  const r = await credits.transferSilver(req.uid, ctx, toUid, req.body.amount);
+  res.json({ success: true, ...r, message: `Sent ${r.sent} Silver. They received ${r.received} (fee ${r.fee}).` });
 }));
 app.post("/api/gold/redeem", wrap(async (req, res) => {
   const out = await credits.redeemGold(req.uid, req.body.days);

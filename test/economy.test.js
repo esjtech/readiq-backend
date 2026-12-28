@@ -201,6 +201,22 @@ test("OpenAI client: sends system + images in OpenAI format, reads the reply, re
   assert.equal(real.modelFor("novel"), real.MODEL);
 });
 
+test("Premium can send Silver: 10% fee, 5 minimum, 20 a day, not to yourself, Premium only", async () => {
+  const a = uid(), b = uid();
+  seed(a, { silver: 100 }); seed(b, { silver: 3 });
+  await assert.rejects(credits.transferSilver(a, FREE, b, 10), (e) => e.code === "PREMIUM_ONLY");
+  await assert.rejects(credits.transferSilver(a, PREM, a, 10), (e) => e.code === "BAD_RECEIVER");
+  await assert.rejects(credits.transferSilver(a, PREM, b, 4), (e) => e.code === "AMOUNT_TOO_SMALL");
+  const r = await credits.transferSilver(a, PREM, b, 10);
+  assert.deepEqual([r.sent, r.fee, r.received, r.silver, r.leftToday], [10, 1, 9, 90, 10]);
+  assert.equal(doc(b).silver, 12);
+  await assert.rejects(credits.transferSilver(a, PREM, b, 11), (e) => e.code === "TRANSFER_LIMIT");
+  await credits.transferSilver(a, PREM, b, 10);
+  await assert.rejects(credits.transferSilver(a, PREM, b, 5), (e) => e.code === "TRANSFER_LIMIT");
+  const c = uid(); seed(c, { silver: 6 });
+  await assert.rejects(credits.transferSilver(c, PREM, b, 8), (e) => e.code === "NOT_ENOUGH_SILVER");
+});
+
 test("Premium: Brain Duel is free and Silver buys 14 or 30 days of Premium", async () => {
   const u = uid();
   seed(u, { silver: 350 });

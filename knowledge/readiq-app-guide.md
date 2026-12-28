@@ -155,3 +155,6 @@ The welcome, login, sign-up, forgot-password, terms and mode-selection screens a
 Premium and Brain Duel: Premium members play Brain Duel for free. Their Silver can be swapped in the Wallet for Premium time: 100 Silver gives 14 days and 200 Silver gives 30 days, added to the end of the current plan.
 
 - Books can be read aloud with the device voice (free) or an AI voice (more natural). Change it with the mic button at the top of the book reader. AI voice uses 1 credit for about 3 to 4 minutes of listening; Premium members don't use credits.
+
+- WAEC & JAMB practice: on the Home screen, tap "WAEC & JAMB". Pick the exam, a subject and optionally a topic, and the AI writes exam-style practice questions with answers and explanations. These are practice questions in the style of the exams, not official past papers. It costs 1 credit per 20 questions; Premium members use no credits.
+- Premium members can send Silver to other ReadIQ users from the Wallet (minimum 5, up to 20 a day, 10% fee).
